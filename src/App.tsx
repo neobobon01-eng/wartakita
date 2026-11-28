@@ -2536,7 +2536,7 @@ function AdminDashboardView({
   onOpenDetail,
   onLogout
 }) {
-  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'review' | 'deleted' | 'categories' | 'reports'
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'review' | 'deleted' | 'categories' | 'reports' | 'admins'
   const [editingArticle, setEditingArticle] = useState(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState('');
@@ -2552,6 +2552,15 @@ function AdminDashboardView({
   const [reportsRefreshKey, setReportsRefreshKey] = useState(0);
   const [updatingReportId, setUpdatingReportId] = useState(null);
   const [deletingReportId, setDeletingReportId] = useState(null);
+
+  const [managedAdmins, setManagedAdmins] = useState([]);
+  const [adminsLoading, setAdminsLoading] = useState(false);
+  const [adminsError, setAdminsError] = useState('');
+  const [newAdminUsername, setNewAdminUsername] = useState('');
+  const [newAdminFullName, setNewAdminFullName] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const [adminActionId, setAdminActionId] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -2604,6 +2613,109 @@ function AdminDashboardView({
       cancelled = true;
     };
   }, [reportsRefreshKey, adminRefreshKey]);
+
+
+  useEffect(() => {
+    if (adminUser !== 'Agusto' || activeTab !== 'admins') return;
+    let cancelled = false;
+    async function loadManagedAdmins() {
+      setAdminsLoading(true);
+      setAdminsError('');
+      try {
+        const response = await fetch('/api/admin/admins', {
+          credentials: 'include', cache: 'no-store'
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || 'Gagal memuat akun admin.');
+        if (!cancelled) setManagedAdmins(Array.isArray(data.admins) ? data.admins : []);
+      } catch (error) {
+        if (!cancelled) setAdminsError(error.message || 'Gagal memuat akun admin.');
+      } finally {
+        if (!cancelled) setAdminsLoading(false);
+      }
+    }
+    loadManagedAdmins();
+    return () => { cancelled = true; };
+  }, [adminUser, activeTab, adminRefreshKey]);
+
+  const refreshManagedAdmins = async () => {
+    const response = await fetch('/api/admin/admins', { credentials: 'include', cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || 'Gagal memuat akun admin.');
+    setManagedAdmins(Array.isArray(data.admins) ? data.admins : []);
+  };
+
+  const handleCreateAdmin = async (event) => {
+    event.preventDefault();
+    if (adminUser !== 'Agusto' || creatingAdmin) return;
+    setCreatingAdmin(true);
+    try {
+      const response = await fetch('/api/admin/admins', {
+        method: 'POST', credentials: 'include', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: newAdminUsername.trim(),
+          full_name: newAdminFullName.trim(),
+          password: newAdminPassword
+        })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || 'Gagal membuat akun admin.');
+      setNewAdminUsername('');
+      setNewAdminFullName('');
+      setNewAdminPassword('');
+      await refreshManagedAdmins();
+      alert(data.message || 'Akun admin berhasil dibuat.');
+    } catch (error) {
+      alert(error.message || 'Gagal membuat akun admin.');
+    } finally {
+      setCreatingAdmin(false);
+    }
+  };
+
+  const handleAdminAccountStatus = async (admin) => {
+    if (adminUser !== 'Agusto' || admin.username === 'Agusto') return;
+    const nextActive = Number(admin.is_active) !== 1;
+    const action = nextActive ? 'mengaktifkan' : 'menonaktifkan';
+    if (!window.confirm(`Yakin ${action} akun admin "${admin.username}"?`)) return;
+    setAdminActionId(admin.id);
+    try {
+      const response = await fetch('/api/admin/admins', {
+        method: 'PATCH', credentials: 'include', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ admin_id: admin.id, is_active: nextActive })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || 'Gagal mengubah status admin.');
+      await refreshManagedAdmins();
+      alert(data.message || 'Status akun admin diperbarui.');
+    } catch (error) {
+      alert(error.message || 'Gagal mengubah status admin.');
+    } finally {
+      setAdminActionId(null);
+    }
+  };
+
+  const handleDeleteAdminAccount = async (admin) => {
+    if (adminUser !== 'Agusto' || admin.username === 'Agusto') return;
+    if (!window.confirm(`Hapus permanen akun admin "${admin.username}"? Akun tersebut tidak dapat login lagi.`)) return;
+    setAdminActionId(admin.id);
+    try {
+      const response = await fetch('/api/admin/admins', {
+        method: 'DELETE', credentials: 'include', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ admin_id: admin.id })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || 'Gagal menghapus akun admin.');
+      await refreshManagedAdmins();
+      alert(data.message || 'Akun admin berhasil dihapus.');
+    } catch (error) {
+      alert(error.message || 'Gagal menghapus akun admin.');
+    } finally {
+      setAdminActionId(null);
+    }
+  };
 
   const handleMarkReportReviewed = async (reportId) => {
     setUpdatingReportId(reportId);
@@ -2850,6 +2962,20 @@ function AdminDashboardView({
           Laporan Pembaca ({pendingReportCount})
         </button>
 
+        {adminUser === 'Agusto' && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('admins')}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+              activeTab === 'admins'
+                ? 'bg-orange-500 text-white'
+                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            Kelola Admin
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setActiveTab('categories')}
@@ -2960,8 +3086,61 @@ function AdminDashboardView({
         </div>
       )}
 
-      {/* Kelola Kategori */}
-      {activeTab === 'categories' ? (
+      {/* Pengelolaan Akun Admin: hanya ditampilkan untuk Super Admin */}
+      {activeTab === 'admins' && adminUser === 'Agusto' ? (
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#0b1f3a]">Tambah Admin Baru</h2>
+              <p className="text-xs text-slate-500 mt-1">Admin baru dapat mengelola berita dan laporan, tetapi tidak dapat mengelola akun admin lain. Password minimal 12 karakter.</p>
+            </div>
+            <form onSubmit={handleCreateAdmin} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold mb-1.5">Username</label>
+                <input value={newAdminUsername} onChange={(e) => setNewAdminUsername(e.target.value)} required minLength={3} maxLength={40} pattern="[A-Za-z0-9_.-]+" autoComplete="off" placeholder="contoh: adminberita" className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1.5">Nama Lengkap</label>
+                <input value={newAdminFullName} onChange={(e) => setNewAdminFullName(e.target.value)} required maxLength={100} placeholder="Nama admin" className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold mb-1.5">Password</label>
+                <input type="password" value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} required minLength={12} maxLength={200} autoComplete="new-password" placeholder="Minimal 12 karakter" className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div className="sm:col-span-2">
+                <button type="submit" disabled={creatingAdmin} className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-sm font-bold">{creatingAdmin ? 'Membuat akun...' : 'Buat Akun Admin'}</button>
+              </div>
+            </form>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0b1f3a]">Daftar Akun Admin</h2>
+                <p className="text-xs text-slate-500 mt-1">Akun Agusto adalah Super Admin dan tidak dapat dinonaktifkan atau dihapus.</p>
+              </div>
+              <button type="button" onClick={refreshManagedAdmins} className="shrink-0 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold">Muat Ulang</button>
+            </div>
+            {adminsLoading ? <p className="text-sm text-slate-500">Memuat daftar admin...</p> : adminsError ? <p className="text-sm text-red-600">{adminsError}</p> : managedAdmins.length === 0 ? <p className="text-sm text-slate-500">Belum ada data akun admin.</p> : (
+              <div className="space-y-3">
+                {managedAdmins.map((admin) => (
+                  <div key={admin.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-[#0b1f3a] break-words">{admin.full_name || admin.username} <span className="font-normal text-slate-500">(@{admin.username})</span></p>
+                      <p className="text-xs mt-1">{admin.username === 'Agusto' ? 'Super Admin' : 'Admin'} · <span className={Number(admin.is_active) === 1 ? 'text-emerald-700' : 'text-red-600'}>{Number(admin.is_active) === 1 ? 'Aktif' : 'Nonaktif'}</span></p>
+                    </div>
+                    {admin.username !== 'Agusto' && (
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" disabled={adminActionId === admin.id} onClick={() => handleAdminAccountStatus(admin)} className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-xs font-bold">{Number(admin.is_active) === 1 ? 'Nonaktifkan' : 'Aktifkan'}</button>
+                        <button type="button" disabled={adminActionId === admin.id} onClick={() => handleDeleteAdminAccount(admin)} className="px-3 py-2 rounded-lg bg-red-50 hover:bg-red-100 disabled:opacity-50 text-red-700 text-xs font-bold">Hapus</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : activeTab === 'categories' ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
           <div>
             <h2 className="text-lg font-extrabold text-[#0b1f3a]">Kelola Kategori Berita</h2>
