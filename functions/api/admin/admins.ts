@@ -43,7 +43,7 @@ export async function onRequestGet(context: any) {
     const auth = await requireSuperAdmin(context);
     if (auth.error) return auth.error;
     const result = await context.env.DB.prepare(`
-      SELECT id, username, full_name, is_active, created_at
+      SELECT id, username, full_name, is_active
       FROM admins ORDER BY id ASC
     `).all();
     return json({ success: true, admins: result.results || [] });
