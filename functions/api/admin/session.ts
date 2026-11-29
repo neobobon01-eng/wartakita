@@ -5,6 +5,6 @@ export async function onRequestGet(context: any) {
   const token = cookie.split(';').map((x: string) => x.trim()).find((x: string) => x.startsWith('wk_admin_session='))?.slice('wk_admin_session='.length);
   if (!token) return json({ success: true, authenticated: false });
   const hash = await sha256(token);
-  const row = await context.env.DB.prepare(`SELECT a.username FROM admin_sessions s INNER JOIN admins a ON a.id = s.admin_id WHERE s.session_token_hash = ? AND s.expires_at > CURRENT_TIMESTAMP AND a.is_active = 1 LIMIT 1`).bind(hash).first<any>();
+  const row = await context.env.DB.prepare(`SELECT a.username FROM admin_sessions s INNER JOIN admins a ON a.id = s.admin_id WHERE s.session_token_hash = ? AND datetime(s.expires_at) > CURRENT_TIMESTAMP AND a.is_active = 1 LIMIT 1`).bind(hash).first<any>();
   return json({ success: true, authenticated: !!row, username: row?.username || '' });
 }
